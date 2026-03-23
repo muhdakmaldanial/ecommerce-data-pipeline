@@ -1,0 +1,9 @@
+apache-airflow==2.8.1
+dbt-postgres==1.7.4
+great-expectations==0.18.8
+psycopg2-binary==2.9.9
+pandas==2.1.4
+faker==22.0.0
+sqlfluff==2.3.5
+ruff==0.1.9
+pytest==7.4.4

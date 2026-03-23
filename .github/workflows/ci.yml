@@ -1,0 +1,107 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    name: Lint SQL + Python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install sqlfluff ruff
+
+      - name: Lint SQL models
+        run: |
+          cd dbt_project
+          sqlfluff lint models/ --dialect postgres
+
+      - name: Lint Python
+        run: |
+          ruff check dags/ scripts/ tests/
+
+  test-python:
+    name: Python Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pytest
+        run: python -m pytest tests/ -v --tb=short
+
+  test-dbt:
+    name: dbt Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: warehouse
+          POSTGRES_PASSWORD: warehouse
+          POSTGRES_DB: ecommerce
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install dbt-postgres==1.7.4
+
+      - name: Create schemas
+        env:
+          PGPASSWORD: warehouse
+        run: |
+          psql -h localhost -U warehouse -d ecommerce -c "
+            CREATE SCHEMA IF NOT EXISTS raw;
+            CREATE SCHEMA IF NOT EXISTS staging;
+            CREATE SCHEMA IF NOT EXISTS intermediate;
+            CREATE SCHEMA IF NOT EXISTS marts;
+          "
+
+      - name: Generate seed data and load to raw
+        run: |
+          pip install faker pandas psycopg2-binary
+          python scripts/generate_ecommerce_data.py
+
+      - name: Run dbt
+        env:
+          WAREHOUSE_HOST: localhost
+          WAREHOUSE_PORT: 5432
+          WAREHOUSE_USER: warehouse
+          WAREHOUSE_PASSWORD: warehouse
+          WAREHOUSE_DB: ecommerce
+        run: |
+          cd dbt_project
+          dbt deps --profiles-dir .
+          dbt run --profiles-dir .
+          dbt test --profiles-dir .

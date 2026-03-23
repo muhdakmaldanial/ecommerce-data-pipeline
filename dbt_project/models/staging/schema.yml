@@ -1,0 +1,64 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: "Bronze layer — raw CSV data loaded by Airflow"
+    tables:
+      - name: orders
+        description: "Raw e-commerce order records"
+      - name: customers
+        description: "Raw customer records"
+      - name: products
+        description: "Raw product catalog"
+      - name: payments
+        description: "Raw payment transactions"
+
+models:
+  - name: stg_orders
+    description: "Cleaned and deduplicated order records. One row per order_id."
+    columns:
+      - name: order_id
+        description: "Primary key — unique order identifier"
+        tests:
+          - unique
+          - not_null
+      - name: customer_id
+        description: "Foreign key to stg_customers"
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_customers')
+              field: customer_id
+      - name: quantity
+        description: "Number of units ordered"
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 1
+              max_value: 10000
+      - name: unit_price
+        description: "Price per unit in USD"
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+      - name: order_status
+        description: "Current order status"
+        tests:
+          - accepted_values:
+              values: ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled', 'refunded']
+
+  - name: stg_customers
+    description: "Cleaned customer records. One row per customer_id."
+    columns:
+      - name: customer_id
+        description: "Primary key — unique customer identifier"
+        tests:
+          - unique
+          - not_null
+      - name: email
+        description: "Lowercase, trimmed email address"
+        tests:
+          - unique
+          - not_null
